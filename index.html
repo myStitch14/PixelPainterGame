@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pixel Painter + Mini Game</title>
+  <style>
+    :root{
+      --bg:#0e0f13; --panel:#151821; --ink:#e2e8f0; --muted:#7a8397; --acc:#8b5cf6; --acc-2:#22d3ee;
+      --danger:#ef4444; --ok:#22c55e; --warn:#f59e0b;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font:14px/1.3 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu; color:var(--ink);
+      background: radial-gradient(1200px 700px at 80% -20%, #1a2030 0%, transparent 70%) no-repeat,
+                  radial-gradient(900px 600px at -20% 120%, #141a25 0%, transparent 60%) no-repeat,
+                  var(--bg);
+    }
+    .app{
+      display:grid; grid-template-columns: 260px 1fr 320px; gap:12px; height:100%; padding:12px; 
+    }
+    .panel{ background:linear-gradient(180deg,#161a24 0%, #12151e 100%); border:1px solid #1f2432; border-radius:16px; box-shadow:0 10px 30px #0006; overflow:hidden;}
+    header{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 16px; border-bottom:1px solid #1f2432; background:#0f1320aa; position:sticky; top:0; backdrop-filter: blur(6px)}
+    header h1{font-size:16px; margin:0; letter-spacing:0.3px}
+    header .badge{font-weight:700; color:#0b1020; background:linear-gradient(90deg,var(--acc),var(--acc-2)); padding:4px 8px; border-radius:999px}
+
+    /* Left: tools */
+    .tools{display:grid; grid-template-rows:auto 1fr auto; height:100%}
+    .section{padding:12px 12px 16px}
+    .label{font-size:12px; color:var(--muted); margin:8px 0 6px}
+    .tool-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px}
+    button, .btn{
+      background:#101523; border:1px solid #262c3d; color:var(--ink); padding:8px; border-radius:12px; cursor:pointer;
+      transition:transform .06s ease, background .12s, border-color .12s; user-select:none;
+    }
+    button:hover{transform:translateY(-1px); background:#121a2e}
+    button:active{transform:translateY(0)}
+    button.active{border-color:var(--acc); box-shadow:0 0 0 1px #000 inset, 0 0 0 2px #6e5ff533}
+    .row{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+    input[type="range"]{width:100%}
+    .pill{padding:6px 10px; border-radius:999px; background:#0f1424; border:1px solid #262c3d; color:var(--muted)}
+
+    .swatches{display:grid; grid-template-columns:repeat(8, 1fr); gap:8px}
+    .swatch{width:100%; aspect-ratio:1/1; border-radius:8px; border:1px solid #ffffff11; cursor:pointer}
+
+    /* Center: canvas */
+    .center{display:grid; grid-template-rows:auto 1fr auto; min-width:0}
+    .stage-wrap{display:grid; place-items:center; padding:16px}
+    #stage{
+      image-rendering: pixelated; background:#0b0e16; border:1px dashed #2a2f40; border-radius:12px; box-shadow:inset 0 0 0 1px #0006, 0 10px 30px #0006
+    }
+    .status{padding:10px 16px; color:var(--muted); display:flex; justify-content:space-between}
+
+    /* Right: Game */
+    .game{display:grid; grid-template-rows:auto auto 1fr auto;}
+    .game .grid{display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:12px}
+    .card{background:#0e1220; border-top:1px solid #21283b; padding:12px 12px 16px}
+    .game-canvas{image-rendering:pixelated; background:#04070e; border:1px solid #263046; border-radius:12px; width:100%}
+
+    .kbd{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; background:#0f1424; border:1px solid #252b3b; padding:2px 6px; border-radius:6px; color:#a6b1c7}
+    .muted{color:var(--muted)}
+
+    @media (max-width: 1100px){
+      .app{grid-template-columns: 1fr; grid-auto-rows:minmax(0, auto)}
+      .game{order:3}
+      .tools{order:1}
+      .center{order:2}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Tools -->
+    <section class="panel tools" id="toolsPanel">
+      <header>
+        <h1>🖌️ Pixel Painter</h1>
+        <span class="badge">v1.0</span>
+      </header>
+      <div class="section">
+        <div class="label">Tools <span class="muted">(1–6 keys)</span></div>
+        <div class="tool-grid" id="toolGrid">
+          <button data-tool="pen" class="active" title="1 – Pen (B)">✏️</button>
+          <button data-tool="eraser" title="2 – Eraser (E)">🩹</button>
+          <button data-tool="fill" title="3 – Fill (G)">🪣</button>
+          <button data-tool="picker" title="4 – Eyedropper (I)">🎯</button>
+          <button data-tool="line" title="5 – Line (L)">📏</button>
+          <button data-tool="rect" title="6 – Rectangle (R)">▭</button>
+        </div>
+      </div>
+      <div class="section">
+        <div class="label">Brush / Grid</div>
+        <div class="row">
+          <label class="pill">Size: <span id="brushSizeLbl">1</span></label>
+          <input id="brushSize" type="range" min="1" max="8" step="1" value="1"/>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="toggleGrid" class="btn">Grid: On</button>
+          <button id="mirrorX" class="btn">Mirror X</button>
+          <button id="mirrorY" class="btn">Mirror Y</button>
+        </div>
+      </div>
+      <div class="section">
+        <div class="label">Colors</div>
+        <div class="row" style="margin-bottom:8px">
+          <input type="color" id="colorPicker" value="#8b5cf6"/>
+          <button id="swapColors" title="Swap FG/BG">⇆</button>
+          <div class="pill">Left = FG • Right = BG</div>
+        </div>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div class="section">
+        <div class="label">Canvas</div>
+        <div class="row">
+          <label class="pill">Pixels: <span id="dimLbl">32×32</span></label>
+          <input id="dim" type="range" min="8" max="64" step="8" value="32" />
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="clear">Clear</button>
+          <button id="undo">Undo ⎌</button>
+          <button id="redo">Redo ⎌</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="savePNG">Export PNG ⭳</button>
+          <button id="saveLS">Save</button>
+          <button id="loadLS">Load</button>
+        </div>
+        <p class="muted" style="margin-top:8px">Tips: <span class="kbd">Z</span>/<span class="kbd">Y</span> undo/redo, hold <span class="kbd">Shift</span> for straight lines, right‑click = BG color.</p>
+      </div>
+    </section>
+
+    <!-- Center canvas -->
+    <section class="panel center">
+      <header>
+        <h1>🎨 Canvas</h1>
+        <div class="row">
+          <span class="pill" id="cursorLbl">(x:—, y:—)</span>
+          <span class="pill" id="toolLbl">Pen</span>
+        </div>
+      </header>
+      <div class="stage-wrap">
+        <canvas id="stage" width="512" height="512" tabindex="0" aria-label="Pixel canvas"></canvas>
+      </div>
+      <div class="status">
+        <span id="statusMsg" class="muted">Ready.</span>
+        <span class="muted">Made by GiraffeasGorilla (Co-owner himself!)</span>
+      </div>
+    </section>
+
+    <!-- Right: Mini Game -->
+    <section class="panel game">
+      <header>
+        <h1>🕹️ Mini Game — Match It!</h1>
+        <span class="badge">Speedrun mode</span>
+      </header>
+
+      <div class="card">
+        <p class="muted">Paint the left board to match the target on the right. Get ≥ 90% before the timer ends!</p>
+        <div class="game" style="grid-template-rows:unset">
+          <div class="grid">
+            <div>
+              <canvas id="gamePlayer" class="game-canvas" width="256" height="256"></canvas>
+              <div class="row" style="margin-top:8px">
+                <button id="gameClear">Clear</button>
+                <button id="gameCheck">Check</button>
+              </div>
+            </div>
+            <div>
+              <canvas id="gameTarget" class="game-canvas" width="256" height="256"></canvas>
+              <div class="row" style="margin-top:8px">
+                <button id="gameNew">New Target</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <strong>Time:</strong> <span id="gameTime">60.0</span>s
+            • <strong>Score:</strong> <span id="gameScore">0%</span>
+            • <strong>Best:</strong> <span id="gameBest">0%</span>
+          </div>
+          <div class="row">
+            <button id="gameStart">Start ▶</button>
+            <button id="gameStop">Stop ⏸</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">Controls</div>
+        <ul class="muted" style="margin:0 0 0 16px; padding:0 0 0 4px">
+          <li>Use the same tools/palette as the main canvas</li>
+          <li>Target is always 16×16 with ≤ 4 colors</li>
+          <li>Pro tip: enable Mirror X for symmetrical sprites 👀</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // ===== Utilities =====
+    const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+    const lerp=(a,b,t)=>a+(b-a)*t;
+    const hexToRgb=(hex)=>{
+      const m=hex.replace('#','');
+      const bigint=parseInt(m.length===3?m.split('').map(h=>h+h).join(''):m,16);
+      return {r:(bigint>>16)&255,g:(bigint>>8)&255,b:bigint&255,a:255};
+    };
+    const rgbToHex=(r,g,b)=>'#'+[r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('');
+
+    // ===== Painter State =====
+    const state={
+      w:32,h:32, scale:16, grid:true, brush:1, mirrorX:false, mirrorY:false,
+      fg:'#8b5cf6', bg:'#0b0e16', tool:'pen',
+      data:null, history:[], future:[]
+    };
+
+    // ===== DOM =====
+    const stage=document.getElementById('stage');
+    const sctx=stage.getContext('2d');
+    const cursorLbl=document.getElementById('cursorLbl');
+    const statusMsg=document.getElementById('statusMsg');
+    const toolLbl=document.getElementById('toolLbl');
+    const brushSize=document.getElementById('brushSize');
+    const brushSizeLbl=document.getElementById('brushSizeLbl');
+    const dim=document.getElementById('dim');
+    const dimLbl=document.getElementById('dimLbl');
+    const toggleGrid=document.getElementById('toggleGrid');
+    const mirrorXBtn=document.getElementById('mirrorX');
+    const mirrorYBtn=document.getElementById('mirrorY');
+    const clearBtn=document.getElementById('clear');
+    const undoBtn=document.getElementById('undo');
+    const redoBtn=document.getElementById('redo');
+    const savePNGBtn=document.getElementById('savePNG');
+    const saveLSBtn=document.getElementById('saveLS');
+    const loadLSBtn=document.getElementById('loadLS');
+    const colorPicker=document.getElementById('colorPicker');
+    const swapBtn=document.getElementById('swapColors');
+    const swatches=document.getElementById('swatches');
+
+    const toolGrid=document.getElementById('toolGrid');
+
+    // Game DOM
+    const gamePlayer=document.getElementById('gamePlayer');
+    const gameTarget=document.getElementById('gameTarget');
+    const gpctx=gamePlayer.getContext('2d');
+    const gtctx=gameTarget.getContext('2d');
+    const gameStart=document.getElementById('gameStart');
+    const gameStop=document.getElementById('gameStop');
+    const gameNew=document.getElementById('gameNew');
+    const gameCheck=document.getElementById('gameCheck');
+    const gameClear=document.getElementById('gameClear');
+    const gameTime=document.getElementById('gameTime');
+    const gameScore=document.getElementById('gameScore');
+    const gameBest=document.getElementById('gameBest');
+
+    // ===== Init =====
+    const defaultPalette=['#000000','#30363d','#7a8397','#ffffff','#ff4747','#ff9f1a','#ffd166','#1abc9c','#22d3ee','#4ade80','#a3e635','#8b5cf6','#d946ef','#f472b6','#fcd34d','#9ca3af'];
+    function makeSwatches(){
+      swatches.innerHTML='';
+      defaultPalette.forEach(c=>{
+        const d=document.createElement('div');
+        d.className='swatch'; d.style.background=c; d.title=c;
+        d.addEventListener('click',e=>{ state.fg=c; colorPicker.value=c; });
+        d.addEventListener('contextmenu',e=>{ e.preventDefault(); state.bg=c; });
+        swatches.appendChild(d);
+      });
+    }
+
+    function resetData(w,h){
+      state.w=w; state.h=h; state.scale=Math.floor(512/Math.max(w,h));
+      stage.width=state.w*state.scale; stage.height=state.h*state.scale;
+      state.data=new Uint32Array(w*h);
+      state.history=[]; state.future=[]; pushHistory();
+      render(); updateHUD();
+    }
+
+    function pushHistory(){
+      state.history.push(state.data.slice());
+      if(state.history.length>80) state.history.shift();
+      state.future.length=0;
+    }
+
+    function restore(arr){ state.data=arr.slice(); render(); }
+
+    function xyToIndex(x,y){return y*state.w+x}
+    function setPixel(x,y,hex){ if(x<0||y<0||x>=state.w||y>=state.h) return; const {r,g,b,a}=hexToRgb(hex); const val=(a<<24)|(b<<16)|(g<<8)|r; state.data[xyToIndex(x,y)]=val; }
+    function getPixelHex(x,y){ const v=state.data[xyToIndex(x,y)]; const r=v&255, g=(v>>8)&255, b=(v>>16)&255; return rgbToHex(r,g,b)}
+
+    function drawBrush(cx,cy,hex){
+      const b=state.brush; const r=Math.floor((b-1)/2);
+      for(let y=-r;y<=r;y++) for(let x=-r;x<=r;x++){
+        if(Math.abs(x)+Math.abs(y) <= r) setPixel(cx+x,cy+y,hex);
+      }
+    }
+
+    function floodFill(x,y,targetHex,replaceHex){
+      if(targetHex===replaceHex) return;
+      const q=[[x,y]]; const seen=new Set();
+      while(q.length){
+        const [cx,cy]=q.pop();
+        const key=cx+','+cy; if(seen.has(key)) continue; seen.add(key);
+        if(cx<0||cy<0||cx>=state.w||cy>=state.h) continue;
+        if(getPixelHex(cx,cy)!==targetHex) continue;
+        setPixel(cx,cy,replaceHex);
+        q.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);
+      }
+    }
+
+    function bresenham(x0,y0,x1,y1,plot){
+      let dx=Math.abs(x1-x0), sx=x0<x1?1:-1; let dy=-Math.abs(y1-y0), sy=y0<y1?1:-1; let err=dx+dy;
+      while(true){ plot(x0,y0); if(x0===x1 && y0===y1) break; const e2=2*err; if(e2>=dy){ err+=dy; x0+=sx } if(e2<=dx){ err+=dx; y0+=sy } }
+    }
+
+    function render(){
+      sctx.clearRect(0,0,stage.width,stage.height);
+      // draw pixels
+      const img=sctx.createImageData(state.w,state.h);
+      for(let i=0;i<state.data.length;i++){
+        const v=state.data[i]; img.data[i*4+0]= v & 255; img.data[i*4+1]=(v>>8)&255; img.data[i*4+2]=(v>>16)&255; img.data[i*4+3]=(v>>24)&255;
+      }
+      // nearest-neighbor scale
+      const tmp=document.createElement('canvas'); tmp.width=state.w; tmp.height=state.h; const tctx=tmp.getContext('2d'); tctx.putImageData(img,0,0);
+      sctx.imageSmoothingEnabled=false; sctx.drawImage(tmp,0,0,stage.width,stage.height);
+
+      if(state.grid){
+        sctx.strokeStyle='#1f2432'; sctx.lineWidth=1;
+        for(let x=0;x<=state.w;x++){ sctx.beginPath(); sctx.moveTo(x*state.scale+0.5,0); sctx.lineTo(x*state.scale+0.5,stage.height); sctx.stroke(); }
+        for(let y=0;y<=state.h;y++){ sctx.beginPath(); sctx.moveTo(0,y*state.scale+0.5); sctx.lineTo(stage.width,y*state.scale+0.5); sctx.stroke(); }
+      }
+    }
+
+    function updateHUD(){
+      dimLbl.textContent=`${state.w}×${state.h}`;
+      brushSizeLbl.textContent=state.brush;
+      toggleGrid.textContent = `Grid: ${state.grid?'On':'Off'}`;
+      toolLbl.textContent=state.tool[0].toUpperCase()+state.tool.slice(1);
+      mirrorXBtn.classList.toggle('active', state.mirrorX);
+      mirrorYBtn.classList.toggle('active', state.mirrorY);
+    }
+
+    // ===== Input handling =====
+    let isDown=false, startX=0, startY=0, lastX=0, lastY=0, straight=false;
+    function toCell(evt){
+      const rect=stage.getBoundingClientRect();
+      const cx=Math.floor((evt.clientX-rect.left)/state.scale);
+      const cy=Math.floor((evt.clientY-rect.top)/state.scale);
+      return {x: clamp(cx,0,state.w-1), y: clamp(cy,0,state.h-1)}
+    }
+
+    function paintAt(x,y,primary){
+      const col=primary?state.fg:state.bg;
+      const apply=(xx,yy)=>drawBrush(xx,yy,col);
+      if(state.tool==='pen' || state.tool==='eraser'){
+        const c= state.tool==='eraser' ? state.bg : col;
+        const f=(xx,yy)=>drawBrush(xx,yy, state.tool==='eraser'? state.bg : col);
+        f(x,y);
+        if(state.mirrorX) f(state.w-1-x,y);
+        if(state.mirrorY) f(x,state.h-1-y);
+        if(state.mirrorX && state.mirrorY) f(state.w-1-x,state.h-1-y);
+      } else if(state.tool==='fill'){
+        floodFill(x,y,getPixelHex(x,y),col);
+      } else if(state.tool==='picker'){
+        state.fg=getPixelHex(x,y); colorPicker.value=state.fg;
+      }
+    }
+
+    function drawLineTo(x,y,primary){
+      const col=primary?state.fg:state.bg; const f=(xx,yy)=>drawBrush(xx,yy,col);
+      bresenham(startX,startY,x,y,(xx,yy)=>{
+        f(xx,yy);
+        if(state.mirrorX) f(state.w-1-xx,yy);
+        if(state.mirrorY) f(xx,state.h-1-yy);
+        if(state.mirrorX && state.mirrorY) f(state.w-1-xx,state.h-1-yy);
+      });
+    }
+
+    function drawRectTo(x,y,primary){
+      const col=primary?state.fg:state.bg; const f=(xx,yy)=>drawBrush(xx,yy,col);
+      const x0=Math.min(startX,x), y0=Math.min(startY,y), x1=Math.max(startX,x), y1=Math.max(startY,y);
+      for(let xx=x0; xx<=x1; xx++){ f(xx,y0); f(xx,y1); }
+      for(let yy=y0; yy<=y1; yy++){ f(x0,yy); f(x1,yy); }
+    }
+
+    stage.addEventListener('mousedown',e=>{
+      const {x,y}=toCell(e); isDown=true; startX=lastX=x; startY=lastY=y; straight=e.shiftKey; pushHistory();
+      if(state.tool==='line' || state.tool==='rect') return; // defer until move/up
+      paintAt(x,y, e.button!==2);
+      render();
+    });
+    stage.addEventListener('contextmenu',e=>e.preventDefault());
+    window.addEventListener('mousemove',e=>{
+      const {x,y}=toCell(e); cursorLbl.textContent=`(x:${x}, y:${y})`;
+      if(!isDown) return;
+      if(straight){
+        const dx=Math.abs(x-startX), dy=Math.abs(y-startY);
+        const tx = dx>=dy? x : startX;
+        const ty = dx<dy ? y : startY;
+        if(state.tool==='line') { restore(state.history.at(-1)); drawLineTo(tx,ty, e.buttons!==2); render(); return; }
+        if(state.tool==='rect') { restore(state.history.at(-1)); drawRectTo(tx,ty, e.buttons!==2); render(); return; }
+        bresenham(lastX,lastY,tx,ty,(xx,yy)=>paintAt(xx,yy, e.buttons!==2));
+      } else {
+        if(state.tool==='line'){ restore(state.history.at(-1)); drawLineTo(x,y, e.buttons!==2); render(); return; }
+        if(state.tool==='rect'){ restore(state.history.at(-1)); drawRectTo(x,y, e.buttons!==2); render(); return; }
+        bresenham(lastX,lastY,x,y,(xx,yy)=>paintAt(xx,yy, e.buttons!==2));
+      }
+      lastX=x; lastY=y; render();
+    });
+    window.addEventListener('mouseup',()=>{ isDown=false; });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown',e=>{
+      const k=e.key.toLowerCase();
+      if(k==='b'||k==='1'){ setTool('pen'); }
+      else if(k==='e'||k==='2'){ setTool('eraser'); }
+      else if(k==='g'||k==='3'){ setTool('fill'); }
+      else if(k==='i'||k==='4'){ setTool('picker'); }
+      else if(k==='l'||k==='5'){ setTool('line'); }
+      else if(k==='r'||k==='6'){ setTool('rect'); }
+      else if(k==='z'){ undo(); }
+      else if(k==='y'){ redo(); }
+    });
+
+    // UI wiring
+    function setTool(t){ state.tool=t; [...toolGrid.children].forEach(b=>b.classList.toggle('active', b.dataset.tool===t)); updateHUD(); }
+    toolGrid.addEventListener('click',e=>{ if(e.target.dataset.tool) setTool(e.target.dataset.tool) });
+    brushSize.addEventListener('input',()=>{ state.brush=+brushSize.value; updateHUD(); });
+    dim.addEventListener('input',()=>{ dimLbl.textContent=dim.value+'×'+dim.value; });
+    dim.addEventListener('change',()=>{ resetData(+dim.value,+dim.value); });
+    toggleGrid.addEventListener('click',()=>{ state.grid=!state.grid; updateHUD(); render(); });
+    mirrorXBtn.addEventListener('click',()=>{ state.mirrorX=!state.mirrorX; updateHUD(); });
+    mirrorYBtn.addEventListener('click',()=>{ state.mirrorY=!state.mirrorY; updateHUD(); });
+    clearBtn.addEventListener('click',()=>{ resetData(state.w,state.h); });
+    undoBtn.addEventListener('click',undo);
+    redoBtn.addEventListener('click',redo);
+    colorPicker.addEventListener('input',()=>{ state.fg=colorPicker.value; });
+    swapBtn.addEventListener('click',()=>{ const t=state.fg; state.fg=state.bg; state.bg=t; colorPicker.value=state.fg; });
+    savePNGBtn.addEventListener('click',exportPNG);
+    saveLSBtn.addEventListener('click',()=>{ localStorage.setItem('pixelPainterData', JSON.stringify({w:state.w,h:state.h,data:[...state.data]})); flash('Saved to localStorage ✔'); });
+    loadLSBtn.addEventListener('click',()=>{
+      const raw=localStorage.getItem('pixelPainterData'); if(!raw) return flash('Nothing saved yet 😅');
+      const obj=JSON.parse(raw); resetData(obj.w,obj.h); state.data.set(obj.data); render(); flash('Loaded ✔');
+    });
+
+    function undo(){ if(state.history.length>1){ state.future.push(state.history.pop()); restore(state.history.at(-1)); render(); updateHUD(); }}
+    function redo(){ if(state.future.length){ const n=state.future.pop(); state.history.push(n); restore(n); render(); updateHUD(); }}
+
+    function exportPNG(){
+      // render to 1:1 pixel canvas for clean export
+      const out=document.createElement('canvas'); out.width=state.w; out.height=state.h; const octx=out.getContext('2d');
+      const img=octx.createImageData(state.w,state.h);
+      for(let i=0;i<state.data.length;i++){
+        const v=state.data[i]; img.data[i*4+0]= v & 255; img.data[i*4+1]=(v>>8)&255; img.data[i*4+2]=(v>>16)&255; img.data[i*4+3]=(v>>24)&255;
+      }
+      octx.putImageData(img,0,0);
+      const a=document.createElement('a'); a.href=out.toDataURL('image/png'); a.download='pixel-art.png'; a.click();
+    }
+
+    function flash(msg){ statusMsg.textContent=msg; clearTimeout(flash._t); flash._t=setTimeout(()=>statusMsg.textContent='Ready.',1500); }
+
+    makeSwatches(); resetData(32,32);
+
+    // ===== Mini Game: Match It! =====
+    const game={w:16,h:16, scale:16, time:60, tick:null, running:false, player:new Uint32Array(16*16), target:new Uint32Array(16*16)};
+    function gameResize(){ gamePlayer.width=game.w*game.scale; gamePlayer.height=game.h*game.scale; gameTarget.width=gamePlayer.width; gameTarget.height=gamePlayer.height; }
+    function gameClearBoard(){ game.player.fill(0); gameRender(); }
+    function gameRender(){
+      const draw=(ctx,data)=>{
+        const img=ctx.createImageData(game.w,game.h);
+        for(let i=0;i<data.length;i++){ const v=data[i]; img.data[i*4+0]= v & 255; img.data[i*4+1]=(v>>8)&255; img.data[i*4+2]=(v>>16)&255; img.data[i*4+3]=(v>>24)&255; }
+        const tmp=document.createElement('canvas'); tmp.width=game.w; tmp.height=game.h; const tctx=tmp.getContext('2d'); tctx.putImageData(img,0,0);
+        ctx.imageSmoothingEnabled=false; ctx.clearRect(0,0,gamePlayer.width,gamePlayer.height); ctx.drawImage(tmp,0,0,gamePlayer.width,gamePlayer.height);
+        // grid
+        ctx.strokeStyle='#1f2432'; ctx.lineWidth=1;
+        for(let x=0;x<=game.w;x++){ ctx.beginPath(); ctx.moveTo(x*game.scale+0.5,0); ctx.lineTo(x*game.scale+0.5,gamePlayer.height); ctx.stroke(); }
+        for(let y=0;y<=game.h;y++){ ctx.beginPath(); ctx.moveTo(0,y*game.scale+0.5); ctx.lineTo(gamePlayer.width,y*game.scale+0.5); ctx.stroke(); }
+      };
+      draw(gpctx, game.player); draw(gtctx, game.target);
+    }
+    function gameSetPix(arr,x,y,hex){ if(x<0||y<0||x>=game.w||y>=game.h) return; const {r,g,b,a}=hexToRgb(hex); const val=(a<<24)|(b<<16)|(g<<8)|r; arr[y*game.w+x]=val; }
+    function gameGenTarget(){
+      // Procedural sprite generator: 2–4 colors, optional symmetry, simple shapes
+      const W=game.w,H=game.h; const arr=new Uint32Array(W*H); const colors=['#0b0e16', defaultPalette[Math.floor(Math.random()*defaultPalette.length)], defaultPalette[Math.floor(Math.random()*defaultPalette.length)], defaultPalette[Math.floor(Math.random()*defaultPalette.length)]];
+      const sym = Math.random()<0.6; // 60% symmetrical
+      const blobs = 3+Math.floor(Math.random()*5); // random blobs
+      // background
+      for(let i=0;i<arr.length;i++){ const {r,g,b,a}=hexToRgb(colors[0]); arr[i]=(a<<24)|(b<<16)|(g<<8)|r; }
+      const put=(x,y,c)=>{ const {r,g,b,a}=hexToRgb(c); const v=(a<<24)|(b<<16)|(g<<8)|r; if(x>=0&&y>=0&&x<W&&y<H){ arr[y*W+x]=v; if(sym){ const mx=W-1-x; arr[y*W+mx]=v; }}}
+      // draw random circles/rects
+      for(let b=0;b<blobs;b++){
+        const col=colors[1+Math.floor(Math.random()*3)];
+        if(Math.random()<0.5){ // circle
+          const cx= Math.floor(W*(sym?0.25+Math.random()*0.25:Math.random()));
+          const cy= Math.floor(H*Math.random()); const r=2+Math.floor(Math.random()*5);
+          for(let y=-r;y<=r;y++) for(let x=-r;x<=r;x++) if(x*x+y*y<=r*r) put(cx+x,cy+y,col);
+        } else { // rect
+          const x0=Math.floor(W*(sym?0.25+Math.random()*0.25:Math.random()));
+          const y0=Math.floor(H*Math.random()); const w=2+Math.floor(Math.random()*6); const h=2+Math.floor(Math.random()*6);
+          for(let y=0;y<h;y++) for(let x=0;x<w;x++) put(x0+x,y0+y,col);
+        }
+      }
+      // optional eyes for cuteness
+      if(Math.random()<0.7){ const y=5+Math.floor(Math.random()*4); put(5,y,'#ffffff'); put(10,y,'#ffffff'); }
+      game.target=arr; gameRender();
+    }
+
+    function gameScoreNow(){
+      let same=0; for(let i=0;i<game.player.length;i++){ if(game.player[i]===game.target[i]) same++; }
+      const pct=Math.round((same/game.player.length)*100); return pct;
+    }
+
+    function gameTick(){
+      if(!game.running) return; game.time=Math.max(0, game.time-0.1); gameTime.textContent=game.time.toFixed(1);
+      if(game.time<=0){ game.running=false; flash('⏰ Time!'); }
+      else setTimeout(gameTick,100);
+    }
+
+    function gameStartRun(){ game.running=true; game.time=60; gamePlayer.style.outline='2px solid #263046'; gameTick(); }
+    function gameStopRun(){ game.running=false; gamePlayer.style.outline='none'; }
+
+    function gamePaint(evt){
+      const rect=gamePlayer.getBoundingClientRect(); const x=Math.floor((evt.clientX-rect.left)/game.scale); const y=Math.floor((evt.clientY-rect.top)/game.scale);
+      const col = evt.button===2 ? state.bg : state.fg; gameSetPix(game.player,x,y, state.tool==='eraser'? state.bg : col);
+      if(state.mirrorX) gameSetPix(game.player, game.w-1-x, y, state.tool==='eraser'? state.bg : col);
+      if(state.mirrorY) gameSetPix(game.player, x, game.h-1-y, state.tool==='eraser'? state.bg : col);
+      if(state.mirrorX && state.mirrorY) gameSetPix(game.player, game.w-1-x, game.h-1-y, state.tool==='eraser'? state.bg : col);
+      gameRender();
+    }
+
+    // Game events
+    gamePlayer.addEventListener('contextmenu',e=>e.preventDefault());
+    let gDown=false; gamePlayer.addEventListener('mousedown',e=>{ gDown=true; gamePaint(e); });
+    window.addEventListener('mousemove',e=>{ if(gDown && e.buttons!==0){ gamePaint(e); }});
+    window.addEventListener('mouseup',()=>gDown=false);
+
+    gameClear.addEventListener('click',gameClearBoard);
+    gameNew.addEventListener('click',()=>{ gameGenTarget(); flash('New target spawned 👾'); });
+    gameCheck.addEventListener('click',()=>{
+      const pct=gameScoreNow(); gameScore.textContent=pct+'%'; const best=+localStorage.getItem('pixelGameBest')||0; const next=Math.max(best,pct); localStorage.setItem('pixelGameBest', String(next)); gameBest.textContent=next+'%'; if(pct>=90) flash('GG! 90%+ ✅'); else flash('Keep going…');
+    });
+    gameStart.addEventListener('click',()=>{ gameStartRun(); });
+    gameStop.addEventListener('click',()=>{ gameStopRun(); });
+
+    // load best
+    gameBest.textContent=(+localStorage.getItem('pixelGameBest')||0)+'%';
+    gameResize(); gameGenTarget(); gameClearBoard();
+
+  </script>
+</body>
+</html>
